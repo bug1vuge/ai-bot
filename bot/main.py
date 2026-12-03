@@ -20,7 +20,9 @@ from .db import Database
 from .handlers import router
 from .middlewares import ThrottleMiddleware
 from .offer import missing_fields
+from .products import CatalogError
 from .service import Shop
+from .site import SiteShop, load_catalog
 from .web import make_app
 from .yookassa import YooKassa
 
@@ -95,6 +97,17 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         session = AiohttpSession(proxy=cfg.telegram_proxy) if cfg.telegram_proxy else AiohttpSession()
     bot = Bot(cfg.bot_token, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     shop = Shop(cfg, db, pay, bot)
+    if cfg.site_enabled:
+        try:
+            catalog = load_catalog(cfg)
+        except CatalogError as e:
+            raise ConfigError(f"Каталог товаров сайта: {e}") from None
+        shop.site = SiteShop(shop, catalog)
+        await shop.site.init()
+        if not catalog.products:
+            log.warning("Продажи на сайте: нет каталога %s — оплата на сайте недоступна", cfg.products_file)
+        for name in catalog.missing_files():
+            log.warning("Продажи на сайте: нет файла %s в %s", name, cfg.products_dir)
 
     dp = Dispatcher()
     throttle = ThrottleMiddleware()

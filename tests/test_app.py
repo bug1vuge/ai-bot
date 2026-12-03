@@ -237,3 +237,60 @@ async def test_webhook_works_before_telegram_is_reachable(tmp_path, sample_pdf, 
         with pytest.raises((asyncio.CancelledError, Exception)):
             await task
         handlers.router._parent_router = None
+
+
+@pytest.fixture
+async def site_app(tmp_path, sample_pdf, monkeypatch, yk):
+    """Настоящее приложение с продажами на сайте."""
+    from tests.test_site import write_catalog
+    monkeypatch.setenv("SITE_URL", "https://site.example.ru")
+    tg = FakeTelegram()
+    tg_app = web.Application()
+    tg_app.router.add_route("*", "/bot{token}/{method}", tg.handle)
+    tg_runner = web.AppRunner(tg_app)
+    await tg_runner.setup()
+    tg_port = free_port()
+    await web.TCPSite(tg_runner, "127.0.0.1", tg_port).start()
+    cfg = Config()
+    cfg.bot_token = "123456:" + "A" * 35
+    cfg.shop_id, cfg.secret_key, cfg.api_url, cfg.test_mode = SHOP_ID, SECRET, yk.url, False
+    cfg.admin_ids = [999]
+    cfg.web_enabled, cfg.web_host, cfg.web_port = True, "127.0.0.1", free_port()
+    cfg.public_url = "https://example.test"
+    cfg.product_file, cfg.db_path = sample_pdf, tmp_path / "bot.db"
+    cfg.products_file, cfg.products_dir = write_catalog(tmp_path, sample_pdf)
+    cfg.poll_interval_sec = 1
+    assert cfg.site_origins == ["https://site.example.ru"]
+    session = AiohttpSession(api=TelegramAPIServer.from_base(f"http://127.0.0.1:{tg_port}"))
+    task = asyncio.create_task(run(cfg, session=session))
+    base = f"http://127.0.0.1:{cfg.web_port}"
+    async with ClientSession() as http:
+        await wait_for(lambda: tg.sent("setMyCommands"))
+        yield tg, http, base, yk
+    task.cancel()
+    with pytest.raises((asyncio.CancelledError, Exception)):
+        await task
+    await tg_runner.cleanup()
+    handlers.router._parent_router = None
+
+
+async def test_site_purchase_end_to_end(site_app):
+    tg, http, base, yk = site_app
+    r = await http.post(f"{base}/api/checkout", json={"product": "builder", "client_key": "k" * 20, "consent": True},
+                        headers={"Origin": "https://site.example.ru"})
+    assert r.status == 200 and r.headers["Access-Control-Allow-Origin"] == "https://site.example.ru"
+    data = await r.json()
+    yk.pay(yk.by_order(data["order"])["id"])
+    # уведомление не пришло — заказ находит фоновая проверка
+    for _ in range(60):
+        info = await (await http.get(f"{base}/api/orders/{data['token']}")).json()
+        if info["status"] == "succeeded":
+            break
+        await asyncio.sleep(0.1)
+    assert info["status"] == "succeeded" and len(info["files"]) == 2
+    assert info["files"][0]["url"].startswith("https://example.test/api/orders/")
+    pdf = await http.get(f"{base}/api/orders/{data['token']}/files/sites")
+    assert pdf.status == 200 and (await pdf.read()).startswith(b"%PDF")
+    tg.push(f"/start s_{data['token']}")
+    await wait_for(lambda: len(tg.sent("sendDocument")) == 2)
+    assert any("привязан" in (d.get("text") or "") for d in tg.sent("sendMessage"))

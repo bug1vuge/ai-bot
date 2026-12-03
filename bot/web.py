@@ -4,6 +4,7 @@
   GET  /pay/return   — запасной адрес возврата → обратно в бота
   GET  /offer        — публичная оферта (текст в data/offer.md)
   GET  /health       — проверка, что бот жив
+  /api/...           — API продаж на сайте (bot/site.py)
 """
 import ipaddress
 import json
@@ -15,6 +16,7 @@ from aiohttp import web
 from . import texts
 from .offer import render_offer
 from .service import Shop
+from .site import add_routes
 from .yookassa import OBJECT_ID_RE, YooKassaError, is_yookassa_ip
 
 log = logging.getLogger(__name__)
@@ -101,6 +103,8 @@ def make_app(shop: Shop) -> web.Application:
             return web.Response(status=400, text="bad object id")
         try:
             result = await shop.handle_notification(event, payment_id)
+            if result == "ignored" and shop.site is not None:
+                result = await shop.site.handle_notification(payment_id)
         except YooKassaError as e:
             log.warning("Уведомление %s по платежу %s: ЮKassa недоступна (%s) — ЮKassa повторит", event, payment_id, e)
             return web.Response(status=503, text="retry later")
@@ -132,4 +136,6 @@ def make_app(shop: Shop) -> web.Application:
     app.router.add_route("*", "/pay/return", back)
     app.router.add_get("/offer", offer)
     app.router.add_get("/health", health)
+    if shop.site is not None:
+        add_routes(app, shop.site, client_ip)
     return app

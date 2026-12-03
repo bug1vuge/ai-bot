@@ -89,6 +89,17 @@ class Config:
     web_port: int = field(default_factory=lambda: _int("WEB_PORT", 8080, minimum=1))
     public_url: str = field(default_factory=lambda: _env("PUBLIC_URL").rstrip("/"))
 
+    # ---- продажи на сайте ----
+    # Адрес сайта без «/» в конце: сюда ЮKassa возвращает покупателя (страница заказа /order/)
+    site_url: str = field(default_factory=lambda: _env("SITE_URL").rstrip("/"))
+    # Адреса (origin), с которых сайт обращается к API, через запятую. По умолчанию — из SITE_URL.
+    site_origins: list[str] = field(default_factory=lambda: [x.strip().rstrip("/") for x in _env("SITE_ORIGINS").split(",") if x.strip()])
+    products_file: Path = field(default_factory=lambda: BASE_DIR / _env("PRODUCTS_FILE", "data/products.json"))
+    products_dir: Path = field(default_factory=lambda: BASE_DIR / _env("PRODUCTS_DIR", "data/products"))
+    # В тестовом режиме оплата на сайте закрыта (на сайте нельзя узнать администратора). Для проверки
+    # тестовым магазином ЮKassa её можно временно открыть.
+    site_test_open: bool = field(default_factory=lambda: _bool("SITE_TEST_OPEN", False))
+
     # ---- связь с Telegram ----
     # Примеры: socks5://user:pass@1.2.3.4:1080  или  http://127.0.0.1:10809
     telegram_proxy: str = field(default_factory=lambda: _env("TELEGRAM_PROXY"))
@@ -102,6 +113,10 @@ class Config:
         # своя страница оферты на сервере бота, если ссылка не задана вручную
         if not self.offer_url and self.public_url:
             self.offer_url = f"{self.public_url}/offer"
+        if self.site_url and not self.site_origins:
+            m = re.match(r"^(https?://[^/]+)", self.site_url)
+            if m:
+                self.site_origins = [m.group(1)]
         if not self.seller_info and self.seller_name:
             self.seller_info = f"{self.seller_name}, самозанятый" + (f", ИНН {self.seller_inn}" if self.seller_inn else "")
 
@@ -146,8 +161,14 @@ class Config:
             raise ConfigError(f"WEB_PORT должен быть от 1 до 65535, сейчас: {self.web_port}")
         if self.public_url and not self.public_url.startswith("https://"):
             raise ConfigError("PUBLIC_URL должен начинаться с https:// — уведомления об оплате принимаются только по HTTPS")
+        if self.site_url and not self.site_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            raise ConfigError("SITE_URL должен начинаться с https://")
         if not self.product_file.exists():
             raise ConfigError(f"Не найден файл продукта: {self.product_file}. Положите PDF в папку data/.")
+
+    @property
+    def site_enabled(self) -> bool:
+        return bool(self.site_url)
 
     @property
     def price_str(self) -> str:

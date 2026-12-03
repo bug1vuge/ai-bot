@@ -95,8 +95,12 @@ async def _send_product(bot: Bot, shop: Shop, user_id: int) -> None:
 async def start(message: Message, command: CommandObject, shop: Shop, bot: Bot):
     user = message.from_user
     payload = (command.args or "").strip()[:64] or None
-    source = payload if payload and payload not in {"paid", "fail"} else None
+    site_token = payload[2:] if payload and payload.startswith("s_") else None
+    source = payload if payload and payload not in {"paid", "fail"} and not site_token else ("site" if site_token else None)
     await shop.db.upsert_user(user.id, user.username, user.first_name, source)
+    if site_token and shop.site is not None:
+        await _link_site_order(message, shop, site_token)
+        return
     # оплаченный, но не доставленный гайд (бот был заблокирован, Telegram недоступен) — отдаём сразу
     if await shop.deliver_pending_for_user(user.id):
         return
@@ -121,6 +125,31 @@ async def start(message: Message, command: CommandObject, shop: Shop, bot: Bot):
         return
     name = html.escape(user.first_name or "друг")
     await message.answer(texts.WELCOME.format(name=name, price=_price(shop)), reply_markup=main_kb(shop, False))
+
+
+async def _link_site_order(message: Message, shop: Shop, token: str) -> None:
+    """Покупатель с сайта нажал «Получать обновления в Telegram»: привязываем заказ и присылаем файлы."""
+    user_id = message.from_user.id
+    row = await shop.site.by_token(token)
+    if row is not None and row["status"] == "succeeded" and row["tg_user_id"] not in (None, user_id):
+        await message.answer(texts.SITE_LINK_OTHER)
+        return
+    if row is not None and row["status"] == "succeeded":
+        await message.answer(texts.SITE_LINKED_AGAIN if row["tg_user_id"] == user_id else texts.SITE_LINKED)
+    try:
+        result = await shop.site.link_telegram(token, user_id)
+    except Exception:
+        log.exception("Не удалось выдать файлы заказа с сайта пользователю %s", user_id)
+        await message.answer(texts.SITE_LINK_ERROR)
+        return
+    if result == "other":
+        await message.answer(texts.SITE_LINK_OTHER)
+    elif result == "unpaid":
+        await message.answer(texts.SITE_LINK_UNPAID)
+    elif result == "unknown":
+        await message.answer(texts.SITE_LINK_UNKNOWN)
+    elif row is None or row["status"] != "succeeded":
+        await message.answer(texts.SITE_LINKED)
 
 
 # ---------- покупка ----------

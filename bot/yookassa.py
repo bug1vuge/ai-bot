@@ -160,14 +160,18 @@ class YooKassa:
                 await asyncio.sleep(wait)
         raise last  # type: ignore[misc]
 
-    async def create_payment(self, *, order_id: str, user_id: int, amount: str, description: str,
-                             return_url: str, idempotence_key: str) -> Payment:
+    async def create_payment(self, *, order_id: str, user_id: int | None, amount: str, description: str,
+                             return_url: str, idempotence_key: str, metadata: dict | None = None) -> Payment:
+        meta = {"order_id": order_id}
+        if user_id is not None:
+            meta["user_id"] = str(user_id)
+        meta.update({str(k): str(v) for k, v in (metadata or {}).items()})
         body = {
             "amount": {"value": amount, "currency": "RUB"},
             "capture": True,  # одностадийный платёж: деньги списываются сразу
             "confirmation": {"type": "redirect", "return_url": return_url},
             "description": description[:128],
-            "metadata": {"order_id": order_id, "user_id": str(user_id)},
+            "metadata": meta,
         }
         return Payment.parse(await self._request("POST", "/payments", json=body, idempotence_key=idempotence_key))
 

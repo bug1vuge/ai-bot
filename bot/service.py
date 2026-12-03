@@ -99,6 +99,7 @@ class Shop:
         self._tasks: set[asyncio.Task] = set()
         self._last_backup: str | None = None
         self._last_create_alert: float | None = None
+        self.site = None  # SiteShop — продажи через сайт (bot/site.py), если включены
 
     @contextlib.asynccontextmanager
     async def _lock(self, key: str):
@@ -422,6 +423,8 @@ class Shop:
             if self.cfg.payments_enabled:
                 await self._poll_payments()
                 await self._retry_refunds()
+                if self.site is not None:
+                    await self.site.poll_once()
             await self.db.expire_unsent(IDEMPOTENCE_SAFE_HOURS)
             await self.db.expire_stale(LATE_PAYMENT_HOURS)
             for pid in await self.db.undelivered_paid(MAX_DELIVERY_ATTEMPTS):

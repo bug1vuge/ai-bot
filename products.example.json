@@ -1,0 +1,171 @@
+{
+  "products": [
+    {
+      "id": "main",
+      "title": "ИИ без тёмного леса",
+      "price": 990,
+      "kind": "guide",
+      "file": "main.pdf",
+      "filename": "ИИ без тёмного леса.pdf"
+    },
+    {
+      "id": "sites",
+      "title": "Сайты с ИИ",
+      "price": 1490,
+      "kind": "guide",
+      "file": "sites.pdf",
+      "filename": "Сайты с ИИ.pdf",
+      "group": "build"
+    },
+    {
+      "id": "bots",
+      "title": "Telegram-боты с ИИ",
+      "price": 1490,
+      "kind": "guide",
+      "file": "bots.pdf",
+      "filename": "Telegram-боты с ИИ.pdf",
+      "group": "build"
+    },
+    {
+      "id": "sellers",
+      "title": "ИИ для селлеров маркетплейсов",
+      "price": 690,
+      "kind": "guide",
+      "file": "sellers.pdf",
+      "filename": "ИИ для селлеров маркетплейсов.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "smm",
+      "title": "ИИ для SMM-специалистов",
+      "price": 690,
+      "kind": "guide",
+      "file": "smm.pdf",
+      "filename": "ИИ для SMM-специалистов.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "marketing",
+      "title": "ИИ для маркетологов",
+      "price": 690,
+      "kind": "guide",
+      "file": "marketing.pdf",
+      "filename": "ИИ для маркетологов.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "experts",
+      "title": "ИИ для экспертов и блогеров",
+      "price": 690,
+      "kind": "guide",
+      "file": "experts.pdf",
+      "filename": "ИИ для экспертов и блогеров.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "teachers",
+      "title": "ИИ для педагогов и репетиторов",
+      "price": 690,
+      "kind": "guide",
+      "file": "teachers.pdf",
+      "filename": "ИИ для педагогов и репетиторов.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "smallbiz",
+      "title": "ИИ для малого бизнеса и сферы услуг",
+      "price": 690,
+      "kind": "guide",
+      "file": "smallbiz.pdf",
+      "filename": "ИИ для малого бизнеса и сферы услуг.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "sales",
+      "title": "ИИ для менеджеров по продажам",
+      "price": 690,
+      "kind": "guide",
+      "file": "sales.pdf",
+      "filename": "ИИ для менеджеров по продажам.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "hr",
+      "title": "ИИ для HR и рекрутеров",
+      "price": 690,
+      "kind": "guide",
+      "file": "hr.pdf",
+      "filename": "ИИ для HR и рекрутеров.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "designers",
+      "title": "ИИ для дизайнеров",
+      "price": 690,
+      "kind": "guide",
+      "file": "designers.pdf",
+      "filename": "ИИ для дизайнеров.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "video",
+      "title": "ИИ для видеомейкеров",
+      "price": 690,
+      "kind": "guide",
+      "file": "video.pdf",
+      "filename": "ИИ для видеомейкеров.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "realty",
+      "title": "ИИ для риелторов",
+      "price": 690,
+      "kind": "guide",
+      "file": "realty.pdf",
+      "filename": "ИИ для риелторов.pdf",
+      "group": "niche"
+    },
+    {
+      "id": "start",
+      "title": "Набор «Старт»",
+      "price": 1290,
+      "kind": "bundle",
+      "items": [
+        "main"
+      ],
+      "choose": "niche"
+    },
+    {
+      "id": "builder",
+      "title": "Набор «Создатель»",
+      "price": 2290,
+      "kind": "bundle",
+      "items": [
+        "sites",
+        "bots"
+      ]
+    },
+    {
+      "id": "all",
+      "title": "Всё включено",
+      "price": 3990,
+      "kind": "bundle",
+      "items": [
+        "main",
+        "sites",
+        "bots",
+        "sellers",
+        "smm",
+        "marketing",
+        "experts",
+        "teachers",
+        "smallbiz",
+        "sales",
+        "hr",
+        "designers",
+        "video",
+        "realty"
+      ]
+    }
+  ]
+}

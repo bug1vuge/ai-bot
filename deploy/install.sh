@@ -115,10 +115,15 @@ if [[ "$SRC_DIR" != "$APP_DIR" ]]; then
   if [[ -f "$SRC_DIR/.env" && ! -f "$APP_DIR/.env" ]]; then cp "$SRC_DIR/.env" "$APP_DIR/.env"; fi
 fi
 [[ -f "$APP_DIR/.env" ]] || cp "$APP_DIR/.env.example" "$APP_DIR/.env"
+# каталог товаров для продаж на сайте: свой data/products.json не перезаписываем
+mkdir -p "$APP_DIR/data/products"
+[[ -f "$APP_DIR/data/products.json" ]] || cp "$APP_DIR/products.example.json" "$APP_DIR/data/products.json"
 # настройки прежних платёжных систем больше не используются (оплата через ЮKassa)
 sed -i -E '/^(ROBOKASSA_|PRODAMUS_)/d' "$APP_DIR/.env"
 
 ENVTOOL="python3 $APP_DIR/deploy/set_env.py $APP_DIR/.env"
+# сайт, с которого продаются гайды (страница заказа после оплаты)
+[[ -n "$($ENVTOOL SITE_URL)" ]] || $ENVTOOL SITE_URL "https://bug1vuge.github.io/aibezlesa-site" >/dev/null
 
 # порт бота: 8080 или следующий свободный (на сервере может работать другой проект)
 systemctl stop "$SERVICE" 2>/dev/null || true
@@ -222,7 +227,7 @@ if [[ "$WEB_MODE" == caddy ]]; then
     cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.backup.$(date +%s)"
   fi
   cat > /etc/caddy/Caddyfile <<CADDY
-# guide-bot: уведомления об оплате и оферта
+# guide-bot: уведомления об оплате, оферта и API сайта
 $DOMAIN {
 	handle /pay/* {
 		reverse_proxy 127.0.0.1:$BOT_PORT
@@ -231,6 +236,9 @@ $DOMAIN {
 		reverse_proxy 127.0.0.1:$BOT_PORT
 	}
 	handle /offer {
+		reverse_proxy 127.0.0.1:$BOT_PORT
+	}
+	handle /api/* {
 		reverse_proxy 127.0.0.1:$BOT_PORT
 	}
 	handle {
@@ -267,6 +275,10 @@ else
     if ! grep -q "location = /offer" "$NGX"; then
       sed -i "s#^    location = /health {#    location = /offer {\n        proxy_pass http://127.0.0.1:$BOT_PORT;\n    }\n    location = /health {#" "$NGX"
     fi
+    if ! grep -q "location /api/" "$NGX"; then
+      # API продаж на сайте
+      sed -i "s#^    location = /health {#    location /api/ {\n        proxy_pass http://127.0.0.1:$BOT_PORT;\n        proxy_set_header Host \$host;\n        proxy_set_header X-Forwarded-For \$remote_addr;\n    }\n    location = /health {#" "$NGX"
+    fi
     if ! grep -q "location /pay/" "$NGX"; then
       # адреса оплаты (раньше были только адреса Робокассы)
       sed -i "s#^    location = /health {#    location /pay/ {\n        proxy_pass http://127.0.0.1:$BOT_PORT;\n        proxy_set_header Host \$host;\n        proxy_set_header X-Forwarded-For \$remote_addr;\n        proxy_set_header X-Forwarded-Proto \$scheme;\n    }\n    location = /health {#" "$NGX"
@@ -289,6 +301,11 @@ server {
     }
     location = /offer {
         proxy_pass http://127.0.0.1:$BOT_PORT;
+    }
+    location /api/ {
+        proxy_pass http://127.0.0.1:$BOT_PORT;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
     }
     location / {
         return 200 "OK";
