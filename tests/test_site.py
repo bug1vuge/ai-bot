@@ -45,6 +45,7 @@ async def env(tmp_path, sample_pdf, yk):
     cfg = make_cfg(tmp_path, sample_pdf, yk.url)
     cfg.site_url = SITE
     cfg.site_origins = [SITE]
+    cfg.site_checkout = True
     cfg.products_file, cfg.products_dir = write_catalog(tmp_path, sample_pdf)
     db = Database(cfg.db_path)
     await db.connect()
@@ -295,6 +296,14 @@ async def test_test_mode_closes_site_checkout(env):
     assert r.status == 503 and yk.created == 0
     shop.cfg.site_test_open = True
     assert (await checkout(client)).status == 200
+
+
+async def test_site_checkout_is_off_until_enabled(env):
+    shop, client, yk = env
+    shop.cfg.site_checkout = False
+    r = await checkout(client)
+    assert r.status == 503 and (await r.json())["error"] == "payments_disabled" and yk.created == 0
+    assert (await (await client.get("/api/products")).json())["payments"] is False
 
 
 async def test_products_endpoint(env):

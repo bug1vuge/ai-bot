@@ -456,10 +456,12 @@ def add_routes(app: web.Application, site: SiteShop, client_ip) -> None:
         return cors(request, web.Response(status=204))
 
     async def products(request: web.Request) -> web.Response:
-        return ok(request, {"products": site.catalog.public(), "payments": site.cfg.payments_enabled})
+        return ok(request, {"products": site.catalog.public(),
+                            "payments": site.cfg.payments_enabled and site.cfg.site_checkout})
 
     async def checkout(request: web.Request) -> web.Response:
-        if not site.cfg.payments_enabled or (site.cfg.test_mode and not site.cfg.site_test_open):
+        if not site.cfg.payments_enabled or not site.cfg.site_checkout \
+                or (site.cfg.test_mode and not site.cfg.site_test_open):
             return error(request, 503, "payments_disabled", "Оплата на сайте скоро заработает. Попробуйте позже.")
         if not checkout_limit.allow(client_ip(request)):
             return error(request, 429, "too_many", "Слишком много попыток. Подождите несколько минут.")

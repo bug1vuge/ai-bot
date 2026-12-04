@@ -244,6 +244,7 @@ async def site_app(tmp_path, sample_pdf, monkeypatch, yk):
     """Настоящее приложение с продажами на сайте."""
     from tests.test_site import write_catalog
     monkeypatch.setenv("SITE_URL", "https://site.example.ru")
+    monkeypatch.setenv("SITE_CHECKOUT", "true")
     tg = FakeTelegram()
     tg_app = web.Application()
     tg_app.router.add_route("*", "/bot{token}/{method}", tg.handle)

@@ -99,6 +99,8 @@ class Config:
     # В тестовом режиме оплата на сайте закрыта (на сайте нельзя узнать администратора). Для проверки
     # тестовым магазином ЮKassa её можно временно открыть.
     site_test_open: bool = field(default_factory=lambda: _bool("SITE_TEST_OPEN", False))
+    # Приём оплаты на сайте включается отдельно — после того как ЮKassa одобрит сайт как канал продаж
+    site_checkout: bool = field(default_factory=lambda: _bool("SITE_CHECKOUT", False))
 
     # ---- связь с Telegram ----
     # Примеры: socks5://user:pass@1.2.3.4:1080  или  http://127.0.0.1:10809
