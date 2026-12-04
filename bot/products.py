@@ -6,10 +6,10 @@
 Формат:
 {
   "products": [
-    {"id": "main", "title": "ИИ без тёмного леса", "price": 990, "file": "main.pdf",
+    {"id": "main", "title": "ИИ без тёмного леса", "price": 1490, "file": "main.pdf",
      "filename": "ИИ без тёмного леса.pdf", "kind": "guide"},
-    {"id": "all", "title": "Всё включено", "price": 3990, "kind": "bundle", "items": ["main", "smm", ...]},
-    {"id": "start", "title": "Старт", "price": 1290, "kind": "bundle", "items": ["main"], "choose": "niche"}
+    {"id": "all", "title": "Всё включено", "price": 6990, "kind": "bundle", "items": ["main", "smm", ...]},
+    {"id": "start", "title": "Старт", "price": 1990, "kind": "bundle", "items": ["main"], "choose": "niche"}
   ]
 }
 

@@ -146,7 +146,7 @@ async def test_purchase_end_to_end(app):
     assert any(c["command"] == "privacy" for c in commands)
     assert any("/pay/notify" in d["text"] for d in tg.sent("sendMessage") if str(d["chat_id"]) == "999")
     order = await buy(tg)
-    assert yk.by_order(order)["amount"] == {"value": "990.00", "currency": "RUB"}
+    assert yk.by_order(order)["amount"] == {"value": "1490.00", "currency": "RUB"}
 
     forged = await post_notification(http, base, order)        # «оплачено», но платёж не оплачен
     assert forged.status == 200
