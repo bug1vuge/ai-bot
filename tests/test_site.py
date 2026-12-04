@@ -11,7 +11,7 @@ from pypdf import PdfReader
 from bot.db import Database
 from bot.products import Catalog, CatalogError
 from bot.service import Shop
-from bot.site import MAX_DOWNLOADS, SiteShop
+from bot.site import CACHE_TTL_HOURS, MAX_DOWNLOADS_PER_FILE, SiteShop
 from bot.web import make_app
 from bot.yookassa import YooKassa
 from tests.test_shop import FakeBot, make_cfg
@@ -271,7 +271,7 @@ async def test_download_limit(env, monkeypatch):
     shop, client, yk = env
     data = await (await checkout(client)).json()
     await pay_and_notify(client, yk, data["order"])
-    await shop.db._write("UPDATE site_orders SET downloads=? WHERE order_id=?", (MAX_DOWNLOADS, data["order"]))
+    await shop.db._write("UPDATE site_orders SET downloads=? WHERE order_id=?", (MAX_DOWNLOADS_PER_FILE, data["order"]))
     assert (await client.get(f"/api/orders/{data['token']}/files/main")).status == 429
 
 
@@ -325,3 +325,66 @@ def test_catalog_validation(tmp_path):
         with pytest.raises(CatalogError, match=msg):
             Catalog.load(bad, tmp_path)
     assert Catalog.load(tmp_path / "missing.json", tmp_path).products == {}
+
+
+async def test_download_limit_grows_with_bundle(env):
+    shop, client, yk = env
+    data = await (await checkout(client, "builder")).json()
+    await pay_and_notify(client, yk, data["order"])
+    await shop.db._write("UPDATE site_orders SET downloads=? WHERE order_id=?", (MAX_DOWNLOADS_PER_FILE, data["order"]))
+    assert (await client.get(f"/api/orders/{data['token']}/files/sites")).status == 200   # 2 файла — лимит вдвое больше
+
+
+async def test_concurrent_downloads_stamp_once_and_cache_is_valid(env, monkeypatch):
+    shop, client, yk = env
+    data = await (await checkout(client)).json()
+    await pay_and_notify(client, yk, data["order"])
+    import bot.site as site_mod
+    calls = []
+    real = site_mod.stamp_pdf
+
+    def slow_stamp(src, text):
+        calls.append(text)
+        import time as t
+        t.sleep(0.2)
+        return real(src, text)
+    monkeypatch.setattr(site_mod, "stamp_pdf", slow_stamp)
+    url = f"/api/orders/{data['token']}/files/main"
+    bodies = [await r.read() for r in await asyncio.gather(*[client.get(url) for _ in range(5)])]
+    assert len(calls) == 1 and len(set(bodies)) == 1
+    PdfReader(io.BytesIO(bodies[0]))                       # файл целый
+    cached = list((shop.cfg.db_path.parent / "cache").glob("*.pdf"))
+    assert len(cached) == 1 and cached[0].read_bytes() == bodies[0]
+    assert not list((shop.cfg.db_path.parent / "cache").glob("*.tmp"))
+
+
+async def test_old_cache_is_cleaned(env):
+    shop, client, yk = env
+    import os
+    import time as t
+    cache = shop.cfg.db_path.parent / "cache"
+    cache.mkdir()
+    old, new = cache / "s1-main-1-1.pdf", cache / "s2-main-1-1.pdf"
+    old.write_bytes(b"x")
+    new.write_bytes(b"y")
+    past = t.time() - (CACHE_TTL_HOURS + 1) * 3600
+    os.utime(old, (past, past))
+    assert shop.site.clean_cache() == 1 and not old.exists() and new.exists()
+
+
+async def test_pending_order_returns_payment_link(env):
+    shop, client, yk = env
+    data = await (await checkout(client)).json()
+    info = await (await client.get(f"/api/orders/{data['token']}")).json()
+    assert info["pay_url"] == data["confirmation_url"]
+    await pay_and_notify(client, yk, data["order"])
+    info = await (await client.get(f"/api/orders/{data['token']}")).json()
+    assert "pay_url" not in info
+
+
+async def test_missing_file_alert_is_not_repeated(env):
+    shop, client, yk = env
+    (shop.cfg.products_dir / "main.pdf").unlink()
+    for _ in range(3):
+        assert (await checkout(client)).status == 400
+    assert sum("нет файла" in t for t in admin(shop)) == 1

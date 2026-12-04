@@ -67,8 +67,10 @@ PENDING, SUCCEEDED, CANCELED, REFUNDED, REVIEW = "pending", "succeeded", "cancel
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32}$")
 CLIENT_KEY_RE = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 LATE_PAYMENT_HOURS = 72
-MAX_DOWNLOADS = 40           # на заказ: защита от публикации ссылки
-CHECKOUT_LIMIT = (8, 600)    # не больше 8 заказов с одного адреса за 10 минут
+MAX_DOWNLOADS_PER_FILE = 12  # скачиваний на каждый файл заказа: защита от публикации ссылки
+CHECKOUT_LIMIT = (20, 600)   # заказов с одного адреса за 10 минут (с запасом для мобильных сетей с общим IP)
+CACHE_TTL_HOURS = 72         # экземпляры с водяным знаком хранятся на диске трое суток
+ALERT_EVERY_SEC = 3600       # одинаковые предупреждения администратору — не чаще раза в час
 STATUS_LIMIT = (90, 60)      # запросов статуса с одного адреса в минуту
 SYNC_EVERY_SEC = 4           # страница заказа спрашивает ЮKassa не чаще раза в столько секунд
 
@@ -116,7 +118,20 @@ class SiteShop:
         self.catalog = catalog
         self._locks: dict[str, asyncio.Lock] = {}
         self._last_sync: dict[str, float] = {}
+        self._alerted: dict[str, float] = {}
         self.cache_dir = self.cfg.db_path.parent / "cache"
+
+    async def _alert_once(self, key: str, text: str) -> None:
+        """Предупреждение администратору без спама: одно и то же — не чаще раза в час."""
+        now = time.monotonic()
+        last = self._alerted.get(key)
+        if last is not None and now - last < ALERT_EVERY_SEC:
+            return
+        self._alerted[key] = now
+        await self.shop._notify_admins(text)
+
+    def max_downloads(self, row) -> int:
+        return MAX_DOWNLOADS_PER_FILE * max(1, len(self.items_of(row)))
 
     async def init(self) -> None:
         await self.db.conn.executescript(SCHEMA)
@@ -155,7 +170,7 @@ class SiteShop:
         missing = [i for i in items if not (p := self.catalog.path_of(i)) or not p.is_file()]
         if missing:
             log.error("Нет файлов для товара %s: %s", product_id, missing)
-            await self.shop._notify_admins(texts.ADMIN_SITE_NO_FILE.format(product=html.escape(product.title)))
+            await self._alert_once(f"nofile:{product_id}", texts.ADMIN_SITE_NO_FILE.format(product=html.escape(product.title)))
             raise CatalogError("Товар временно недоступен")
         choice = choice or "" if product.choose else ""
         async with self._lock(f"client:{client_key}"):
@@ -339,6 +354,9 @@ class SiteShop:
                 return
             except Exception:
                 log.exception("Сайт: ошибка проверки заказа %s", row["order_id"])
+        removed = await asyncio.to_thread(self.clean_cache)
+        if removed:
+            log.info("Сайт: удалено старых экземпляров из кэша: %s", removed)
         # заказы, которые так и не оплатили за срок ссылки, закрываем
         await self.db._write(
             "UPDATE site_orders SET status=? WHERE status=? AND created_at < ?",
@@ -354,6 +372,9 @@ class SiteShop:
     def public_order(self, row) -> dict:
         data = {"order": row["order_id"], "status": row["status"], "title": row["title"],
                 "amount": int(Decimal(row["amount"])), "linked": bool(row["tg_user_id"])}
+        fresh = _now() - datetime.fromisoformat(row["created_at"]) < timedelta(minutes=self.cfg.payment_ttl_min)
+        if row["status"] == PENDING and row["confirmation_url"] and fresh:
+            data["pay_url"] = row["confirmation_url"]   # покупатель закрыл страницу оплаты — можно вернуться
         if row["status"] == SUCCEEDED:
             files = []
             for gid in self.items_of(row):
@@ -367,7 +388,13 @@ class SiteShop:
         return data
 
     async def stamped(self, row, guide_id: str) -> tuple[bytes, str]:
-        """PDF с водяным знаком номера заказа. Готовый экземпляр кэшируется на диске."""
+        """PDF с водяным знаком номера заказа. Готовый экземпляр кэшируется на диске.
+        Одновременные скачивания одного файла ждут друг друга: водяной знак ставится один раз,
+        а недописанный файл никогда не попадает в кэш."""
+        async with self._lock(f"stamp:{row['order_id']}:{guide_id}"):
+            return await self._stamped(row, guide_id)
+
+    async def _stamped(self, row, guide_id: str) -> tuple[bytes, str]:
         src = self.catalog.path_of(guide_id)
         if src is None or not src.is_file():
             raise FileNotFoundError(guide_id)
@@ -382,17 +409,36 @@ class SiteShop:
                 data = await asyncio.to_thread(stamp_pdf, src, text)
             except Exception as e:
                 log.exception("Сайт: не удалось поставить водяной знак, отдаю файл без него")
-                await self.shop._notify_admins(texts.ADMIN_WATERMARK_FAIL.format(error=html.escape(str(e)[:300])))
-                data = await asyncio.to_thread(src.read_bytes)
+                await self._alert_once("watermark", texts.ADMIN_WATERMARK_FAIL.format(error=html.escape(str(e)[:300])))
+                return await asyncio.to_thread(src.read_bytes), self.catalog.products[guide_id].filename  # без кэша
         else:
             data = await asyncio.to_thread(src.read_bytes)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        for old in self.cache_dir.glob(f"{row['order_id']}-{guide_id}-*.pdf"):
-            old.unlink(missing_ok=True)
-        tmp = cached.with_suffix(".tmp")
-        await asyncio.to_thread(tmp.write_bytes, data)
-        tmp.replace(cached)
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            for old in self.cache_dir.glob(f"{row['order_id']}-{guide_id}-*.pdf"):
+                old.unlink(missing_ok=True)
+            tmp = cached.with_name(f"{cached.stem}.{secrets.token_hex(4)}.tmp")
+            await asyncio.to_thread(tmp.write_bytes, data)
+            tmp.replace(cached)
+        except OSError as e:  # диск заполнен и т. п.: файл всё равно отдаём, просто без кэша
+            log.error("Сайт: не удалось сохранить экземпляр в кэш: %s", e)
+            await self._alert_once("cache", texts.ADMIN_SITE_CACHE_FAIL.format(error=html.escape(str(e)[:200])))
         return data, self.catalog.products[guide_id].filename
+
+    def clean_cache(self) -> int:
+        """Удаляет экземпляры старше CACHE_TTL_HOURS и брошенные временные файлы."""
+        if not self.cache_dir.is_dir():
+            return 0
+        border = time.time() - CACHE_TTL_HOURS * 3600
+        removed = 0
+        for f in self.cache_dir.iterdir():
+            try:
+                if f.is_file() and f.stat().st_mtime < border:
+                    f.unlink()
+                    removed += 1
+            except OSError:
+                pass
+        return removed
 
     async def link_telegram(self, token: str, user_id: int) -> str:
         """Привязка заказа к Telegram для обновлений и выдача файлов в бота.
@@ -509,12 +555,12 @@ def add_routes(app: web.Application, site: SiteShop, client_ip) -> None:
         gid = request.match_info["guide"]
         if row is None or row["status"] != SUCCEEDED or gid not in site.items_of(row):
             return error(request, 404, "not_found", "Файл не найден")
-        if row["downloads"] >= MAX_DOWNLOADS:
+        if row["downloads"] >= site.max_downloads(row):
             return error(request, 429, "limit", "Лимит скачиваний исчерпан — напишите в поддержку")
         try:
             data, filename = await site.stamped(row, gid)
         except FileNotFoundError:
-            await site.shop._notify_admins(texts.ADMIN_SITE_NO_FILE.format(product=html.escape(gid)))
+            await site._alert_once(f"nofile:{gid}", texts.ADMIN_SITE_NO_FILE.format(product=html.escape(gid)))
             return error(request, 503, "file", "Файл временно недоступен — мы уже знаем и исправляем")
         await site.db._write("UPDATE site_orders SET downloads=downloads+1 WHERE order_id=?", (row["order_id"],))
         from urllib.parse import quote
