@@ -248,7 +248,7 @@ SITE_WATERMARK = "Экземпляр по заказу {order} от {date}. Ра
 ADMIN_SITE_SALE = ("💰 <b>Продажа на сайте{mode}</b>\n{title}\nСумма: {amount} ₽\nЗаказ: <code>{order}</code>{receipt}")
 ADMIN_SITE_REFUNDED = "↩️ Возврат по заказу с сайта <code>{order}</code>: {title}, {amount} ₽. Скачивание закрыто."
 ADMIN_SITE_NO_FILE = ("⚠️ На сервере нет файла для «{product}». Покупатели сайта не могут его купить или скачать — "
-                      "положите PDF в data/products/ (имя из data/products.json).")
+                      "положите PDF в data/products/ (имя из products.json).")
 SITE_LINKED = ("✅ Заказ сохранён в этом чате. Сейчас пришлю файлы.\n\n"
                "Они всегда будут в разделе «Мои гайды» (/my), а новые версии придут сюда бесплатно.")
 SITE_LINKED_AGAIN = "Заказ уже привязан к этому чату — пришлю файлы ещё раз."

@@ -128,13 +128,14 @@ if [[ "$SRC_DIR" != "$APP_DIR" ]]; then
   if [[ -f "$SRC_DIR/.env" && ! -f "$APP_DIR/.env" ]]; then cp "$SRC_DIR/.env" "$APP_DIR/.env"; fi
 fi
 [[ -f "$APP_DIR/.env" ]] || cp "$APP_DIR/.env.example" "$APP_DIR/.env"
-# каталог товаров для продаж на сайте: свой data/products.json не перезаписываем
+# PDF гайдов для продаж на сайте (каталог и цены — products.json в репозитории)
 mkdir -p "$APP_DIR/data/products"
-[[ -f "$APP_DIR/data/products.json" ]] || cp "$APP_DIR/products.example.json" "$APP_DIR/data/products.json"
 # настройки прежних платёжных систем больше не используются (оплата через ЮKassa)
 sed -i -E '/^(ROBOKASSA_|PRODAMUS_)/d' "$APP_DIR/.env"
 
 ENVTOOL="python3 $APP_DIR/deploy/set_env.py $APP_DIR/.env"
+# каталог и цены берём из репозитория: изменения в GitHub попадают на сервер автоматически
+$ENVTOOL PRODUCTS_FILE products.json
 # сайт, с которого продаются гайды (страница заказа после оплаты)
 [[ -n "$($ENVTOOL SITE_URL)" ]] || $ENVTOOL SITE_URL "https://bug1vuge.github.io/aibezlesa-site" >/dev/null
 
@@ -250,6 +251,47 @@ UNIT
 systemctl daemon-reload
 systemctl enable "$SERVICE" >/dev/null
 systemctl restart "$SERVICE"
+
+# ---------------------------------------------------------------- автоматическая выкладка
+if [[ "${AUTODEPLOY:-1}" != 0 ]]; then
+  say "Включаю автоматическую выкладку из GitHub (проверка раз в минуту)"
+  command -v rsync >/dev/null || apt-get install -y rsync
+  install -m 755 "$APP_DIR/deploy/autodeploy.sh" /usr/local/sbin/guide-autodeploy
+  mkdir -p /var/lib/guide-deploy
+  # текущие версии считаем уже выложенными, чтобы таймер сразу не перезапускал бота
+  if git -C "$SRC_DIR" rev-parse HEAD >/dev/null 2>&1; then
+    git -C "$SRC_DIR" rev-parse HEAD > /var/lib/guide-deploy/bot.sha
+  fi
+  if [[ -d /opt/aibezlesa-site/.git && $HAS_SITE == 1 ]]; then
+    git -C /opt/aibezlesa-site rev-parse HEAD > /var/lib/guide-deploy/site.sha
+  fi
+  cat > /etc/systemd/system/guide-autodeploy.service <<UNIT
+[Unit]
+Description=Выкладка бота и сайта из GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/guide-autodeploy
+TimeoutStartSec=20min
+Nice=10
+UNIT
+  cat > /etc/systemd/system/guide-autodeploy.timer <<UNIT
+[Unit]
+Description=Проверка новых коммитов бота и сайта раз в минуту
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now guide-autodeploy.timer >/dev/null
+fi
 
 # ---------------------------------------------------------------- HTTPS для адресов бота
 if [[ "$WEB_MODE" == caddy ]]; then
@@ -460,7 +502,9 @@ cat <<DONE
    События: payment.succeeded, payment.canceled, payment.waiting_for_capture, refund.succeeded
 
  Оферта (проверьте ФИО, ИНН и контакты):  $PUBLIC_URL/offer
- Сайт:                                    $PUBLIC_URL  (обновить: sudo bash $APP_DIR/deploy/site.sh)
+ Сайт:                                    $PUBLIC_URL
+ Обновления из GitHub выкладываются сами (раз в минуту), итог приходит вам в Telegram.
+ Журнал выкладки: journalctl -u guide-autodeploy -n 50
 
  Полезные команды:
    Журнал бота:        journalctl -u $SERVICE -f

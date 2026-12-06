@@ -94,7 +94,7 @@ class Config:
     site_url: str = field(default_factory=lambda: _env("SITE_URL").rstrip("/"))
     # Адреса (origin), с которых сайт обращается к API, через запятую. По умолчанию — из SITE_URL.
     site_origins: list[str] = field(default_factory=lambda: [x.strip().rstrip("/") for x in _env("SITE_ORIGINS").split(",") if x.strip()])
-    products_file: Path = field(default_factory=lambda: BASE_DIR / _env("PRODUCTS_FILE", "data/products.json"))
+    products_file: Path = field(default_factory=lambda: BASE_DIR / _env("PRODUCTS_FILE", "products.json"))
     products_dir: Path = field(default_factory=lambda: BASE_DIR / _env("PRODUCTS_DIR", "data/products"))
     # В тестовом режиме оплата на сайте закрыта (на сайте нельзя узнать администратора). Для проверки
     # тестовым магазином ЮKassa её можно временно открыть.
