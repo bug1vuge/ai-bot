@@ -106,6 +106,17 @@ fi
 PUBLIC_URL="https://$DOMAIN"
 say "Адрес бота: $PUBLIC_URL"
 
+# www.домен: если его A-запись ведёт на этот сервер, он получит сертификат и будет перенаправлять на домен
+WWW=""
+if [[ "$DOMAIN" != *.sslip.io && "$DOMAIN" != www.* ]]; then
+  MY_IP=$(curl -4 -fs --max-time 10 https://api.ipify.org || curl -4 -fs --max-time 10 https://ifconfig.me || true)
+  WWW_IP=$(getent ahostsv4 "www.$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
+  if [[ -n "$MY_IP" && "$WWW_IP" == "$MY_IP" ]]; then
+    WWW="www.$DOMAIN"
+    echo "Адрес $WWW тоже ведёт на этот сервер — настрою перенаправление на $DOMAIN."
+  fi
+fi
+
 # ---------------------------------------------------------------- файлы
 say "Копирую файлы в $APP_DIR"
 id "$APP_USER" &>/dev/null || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$APP_USER"
@@ -269,6 +280,11 @@ if [[ "$WEB_MODE" == caddy ]]; then
 		respond \"OK\" 200
 	}"
   fi
+  CADDY_WWW=""
+  [[ -n "$WWW" ]] && CADDY_WWW="
+$WWW {
+	redir https://$DOMAIN{uri} permanent
+}"
   cat > /etc/caddy/Caddyfile <<CADDY
 # guide-bot: уведомления об оплате, оферта и API сайта
 $DOMAIN {
@@ -283,6 +299,7 @@ $DOMAIN {
 	}
 $CADDY_SITE
 }
+$CADDY_WWW
 CADDY
   systemctl enable caddy >/dev/null
   systemctl restart caddy
@@ -381,6 +398,16 @@ $NGX_ROOT
 }
 NGINX
   fi
+  if [[ -n "$WWW" ]] && ! grep -q "server_name $WWW;" "$NGX"; then
+    cat >> "$NGX" <<NGINX
+# www — перенаправление на основной адрес
+server {
+    listen 80;
+    server_name $WWW;
+    return 301 https://$DOMAIN\$request_uri;
+}
+NGINX
+  fi
   if ! nginx -t; then
     rm -f "$NGX"
     die "nginx не принял настройки бота — файл удалён, существующие сайты работают как раньше. Пришлите текст ошибки выше."
@@ -392,6 +419,10 @@ NGINX
     else
       warn "Не удалось получить HTTPS-сертификат. Проверьте, что порт 80 открыт у хостера, и запустите скрипт ещё раз."
     fi
+  fi
+  if [[ -n "$WWW" ]] && ! certbot certificates 2>/dev/null | grep -qE "Domains:.* $WWW( |\$)"; then
+    certbot --nginx -d "$WWW" --non-interactive --agree-tos --register-unsafely-without-email \
+      || warn "Не удалось получить сертификат для $WWW. Основной адрес $DOMAIN работает."
   fi
 fi
 
