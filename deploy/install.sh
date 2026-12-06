@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Установка бота на VPS (Ubuntu 22.04 / 24.04, Debian 12).
 # Запуск из папки проекта:   sudo bash deploy/install.sh            — адрес вида 1-2-3-4.sslip.io
-#                            sudo bash deploy/install.sh pay.mysite.ru — свой домен
+#                            sudo bash deploy/install.sh mysite.ru  — свой домен
+# Скрипт ставит бота и собирает сайт (deploy/site.sh): сайт, оплата и бот работают на одном домене.
+# Без сайта: SKIP_SITE=1 sudo bash deploy/install.sh
 # Повторный запуск безопасен: обновит код, сохранит .env и базу покупок.
 # Если на сервере уже есть сайт на nginx — скрипт его не трогает: добавляет отдельный
 # файл /etc/nginx/conf.d/guide-bot.conf только для адреса бота и получает для него сертификат.
@@ -172,6 +174,24 @@ fi
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 chmod 600 "$APP_DIR/.env"
 
+# ---------------------------------------------------------------- сайт
+SITE_ROOT=/var/www/aibezlesa/current
+if [[ "${SKIP_SITE:-}" != 1 ]]; then
+  say "Собираю сайт"
+  if ! bash "$APP_DIR/deploy/site.sh"; then
+    warn "Сайт не собрался. Бот работает; сайт можно собрать позже: sudo bash $APP_DIR/deploy/site.sh"
+  fi
+fi
+HAS_SITE=0
+if [[ -f "$SITE_ROOT/index.html" ]]; then
+  HAS_SITE=1
+  # сайт на том же домене: сюда ЮKassa возвращает покупателя, API — тот же адрес
+  $ENVTOOL SITE_URL "$PUBLIC_URL"
+  $ENVTOOL SITE_ORIGINS "$PUBLIC_URL,https://bug1vuge.github.io"
+  $ENVTOOL FREE_DIR "$SITE_ROOT/free"
+  $ENVTOOL OFFER_URL "$PUBLIC_URL/offer/"
+fi
+
 # ---------------------------------------------------------------- доступ к Telegram
 say "Проверяю доступ сервера к Telegram"
 if [[ -z "$($ENVTOOL TELEGRAM_PROXY)" ]] && ! curl -s -o /dev/null --max-time 10 https://api.telegram.org; then
@@ -226,6 +246,29 @@ if [[ "$WEB_MODE" == caddy ]]; then
   if [[ -f /etc/caddy/Caddyfile ]] && ! grep -q "guide-bot" /etc/caddy/Caddyfile; then
     cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.backup.$(date +%s)"
   fi
+  if [[ $HAS_SITE == 1 ]]; then
+    CADDY_SITE="	encode zstd gzip
+	redir /offer /offer/ 301
+	handle {
+		root * $SITE_ROOT
+		@assets path /assets/*
+		header @assets Cache-Control \"public, max-age=31536000, immutable\"
+		try_files {path} {path}/index.html
+		file_server
+	}
+	handle_errors {
+		root * $SITE_ROOT
+		rewrite * /404.html
+		file_server
+	}"
+  else
+    CADDY_SITE="	handle /offer {
+		reverse_proxy 127.0.0.1:$BOT_PORT
+	}
+	handle {
+		respond \"OK\" 200
+	}"
+  fi
   cat > /etc/caddy/Caddyfile <<CADDY
 # guide-bot: уведомления об оплате, оферта и API сайта
 $DOMAIN {
@@ -235,15 +278,10 @@ $DOMAIN {
 	handle /health {
 		reverse_proxy 127.0.0.1:$BOT_PORT
 	}
-	handle /offer {
-		reverse_proxy 127.0.0.1:$BOT_PORT
-	}
 	handle /api/* {
 		reverse_proxy 127.0.0.1:$BOT_PORT
 	}
-	handle {
-		respond "OK" 200
-	}
+$CADDY_SITE
 }
 CADDY
   systemctl enable caddy >/dev/null
@@ -283,7 +321,39 @@ else
       # адреса оплаты (раньше были только адреса Робокассы)
       sed -i "s#^    location = /health {#    location /pay/ {\n        proxy_pass http://127.0.0.1:$BOT_PORT;\n        proxy_set_header Host \$host;\n        proxy_set_header X-Forwarded-For \$remote_addr;\n        proxy_set_header X-Forwarded-Proto \$scheme;\n    }\n    location = /health {#" "$NGX"
     fi
+    if [[ $HAS_SITE == 1 ]] && grep -q 'return 200 "OK";' "$NGX"; then
+      # раньше по этому адресу был только бот — теперь здесь сайт
+      python3 - "$NGX" "$SITE_ROOT" <<'PY'
+import re, sys
+path, root = sys.argv[1], sys.argv[2]
+s = open(path).read()
+site = (f"    location /assets/ {{\n        root {root};\n        add_header Cache-Control \"public, max-age=31536000, immutable\";\n"
+        f"        try_files $uri =404;\n    }}\n"
+        f"    location / {{\n        root {root};\n        try_files $uri $uri/index.html =404;\n        error_page 404 /404.html;\n    }}")
+s = re.sub(r"    location / \{\s*return 200 \"OK\";\s*\}", lambda m: site, s)
+s = re.sub(r"    location = /offer \{\s*proxy_pass [^;]+;\s*\}", "    location = /offer {\n        return 301 /offer/;\n    }", s)
+open(path, "w").write(s)
+PY
+    fi
   else
+    if [[ $HAS_SITE == 1 ]]; then
+      NGX_OFFER="        return 301 /offer/;"
+      NGX_ROOT="    location /assets/ {
+        root $SITE_ROOT;
+        add_header Cache-Control \"public, max-age=31536000, immutable\";
+        try_files \$uri =404;
+    }
+    location / {
+        root $SITE_ROOT;
+        try_files \$uri \$uri/index.html =404;
+        error_page 404 /404.html;
+    }"
+    else
+      NGX_OFFER="        proxy_pass http://127.0.0.1:$BOT_PORT;"
+      NGX_ROOT="    location / {
+        return 200 \"OK\";
+    }"
+    fi
     cat > "$NGX" <<NGINX
 # guide-bot: уведомления об оплате и оферта (отдельный сайт, другие сайты не затрагивает)
 server {
@@ -300,16 +370,14 @@ server {
         proxy_pass http://127.0.0.1:$BOT_PORT;
     }
     location = /offer {
-        proxy_pass http://127.0.0.1:$BOT_PORT;
+$NGX_OFFER
     }
     location /api/ {
         proxy_pass http://127.0.0.1:$BOT_PORT;
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-For \$remote_addr;
     }
-    location / {
-        return 200 "OK";
-    }
+$NGX_ROOT
 }
 NGINX
   fi
@@ -357,9 +425,11 @@ cat <<DONE
  Готово! В личном кабинете ЮKassa → Интеграция → HTTP-уведомления:
 
    URL для уведомлений:  $PUBLIC_URL/pay/notify
+   (если адрес сменился, например на свой домен, — обновите его в кабинете ЮKassa)
    События: payment.succeeded, payment.canceled, payment.waiting_for_capture, refund.succeeded
 
  Оферта (проверьте ФИО, ИНН и контакты):  $PUBLIC_URL/offer
+ Сайт:                                    $PUBLIC_URL  (обновить: sudo bash $APP_DIR/deploy/site.sh)
 
  Полезные команды:
    Журнал бота:        journalctl -u $SERVICE -f

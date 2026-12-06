@@ -294,4 +294,4 @@ async def test_site_purchase_end_to_end(site_app):
     assert pdf.status == 200 and (await pdf.read()).startswith(b"%PDF")
     tg.push(f"/start s_{data['token']}")
     await wait_for(lambda: len(tg.sent("sendDocument")) == 2)
-    assert any("привязан" in (d.get("text") or "") for d in tg.sent("sendMessage"))
+    assert any("сохранён" in (d.get("text") or "") for d in tg.sent("sendMessage"))

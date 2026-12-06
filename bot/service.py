@@ -100,6 +100,7 @@ class Shop:
         self._last_backup: str | None = None
         self._last_create_alert: float | None = None
         self.site = None  # SiteShop — продажи через сайт (bot/site.py), если включены
+        self.library = None  # Library — библиотека покупок, рассылки, поддержка (bot/library.py)
 
     @contextlib.asynccontextmanager
     async def _lock(self, key: str):

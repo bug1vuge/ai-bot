@@ -18,6 +18,7 @@ from . import texts
 from .config import Config, ConfigError
 from .db import Database
 from .handlers import router
+from .library import Library
 from .middlewares import ThrottleMiddleware
 from .offer import missing_fields
 from .products import CatalogError
@@ -30,7 +31,7 @@ log = logging.getLogger("bot")
 
 COMMANDS = [
     BotCommand(command="start", description="Главное меню"),
-    BotCommand(command="my", description="Мои покупки"),
+    BotCommand(command="my", description="Мои гайды"),
     BotCommand(command="help", description="Поддержка"),
     BotCommand(command="privacy", description="Политика конфиденциальности"),
 ]
@@ -69,8 +70,13 @@ def profile_texts(cfg: Config) -> tuple[str, str]:
     seller = ""
     if cfg.seller_name:
         seller = f"Продавец: {cfg.seller_name}, самозанятый" + (f", ИНН {cfg.seller_inn}" if cfg.seller_inn else "")
-    description = texts.BOT_DESCRIPTION.format(price=price) + (f"\n\n{seller}" if seller else "")
-    short = texts.BOT_SHORT_DESCRIPTION.format(price=price)
+    if cfg.site_url:   # гайды продаёт сайт, бот — кабинет покупателя
+        description = texts.BOT_DESCRIPTION_SITE.format(site=cfg.site_url)
+        short = texts.BOT_SHORT_DESCRIPTION_SITE
+    else:
+        description = texts.BOT_DESCRIPTION.format(price=price)
+        short = texts.BOT_SHORT_DESCRIPTION.format(price=price)
+    description += f"\n\n{seller}" if seller else ""
     if cfg.seller_name and cfg.seller_inn:
         short += f" {cfg.seller_name}, ИНН {cfg.seller_inn}"
     return description[:512], short[:120]
@@ -108,6 +114,8 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
             log.warning("Продажи на сайте: нет каталога %s — оплата на сайте недоступна", cfg.products_file)
         for name in catalog.missing_files():
             log.warning("Продажи на сайте: нет файла %s в %s", name, cfg.products_dir)
+        shop.library = Library(shop)
+        await shop.library.init()
 
     dp = Dispatcher()
     throttle = ThrottleMiddleware()
@@ -118,6 +126,7 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
 
     runner: web.AppRunner | None = None
     poller: asyncio.Task | None = None
+    mailer: asyncio.Task | None = None
     try:
         # 1. Приём уведомлений об оплате — первым, независимо от доступности Telegram
         if cfg.web_enabled:
@@ -135,6 +144,8 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
 
         # 2. Фоновая повторная выдача и резервные копии
         poller = asyncio.create_task(shop.poll_pending(), name="poller")
+        if shop.library is not None:
+            mailer = asyncio.create_task(shop.library.run_broadcasts(), name="mailer")
 
         # 3. Telegram
         shop.bot_username = await connect_telegram(bot)
@@ -159,10 +170,11 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         log.info("Остановка бота…")
-        if poller:
-            poller.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await poller
+        for task in (poller, mailer):
+            if task:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await shop.wait_background()
         if runner:
             await runner.cleanup()

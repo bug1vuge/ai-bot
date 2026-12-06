@@ -464,6 +464,10 @@ class SiteShop:
         return "already" if already else "linked"
 
     async def send_files(self, row, user_id: int) -> None:
+        if self.shop.library is not None:   # через библиотеку: повторные выдачи — по file_id Telegram
+            for gid in self.items_of(row):
+                await self.shop.library.send_guide(user_id, gid, dict(row))
+            return
         for gid in self.items_of(row):
             data, filename = await self.stamped(row, gid)
             await self.shop.bot.send_document(user_id, BufferedInputFile(data, filename=filename),

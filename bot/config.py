@@ -101,6 +101,9 @@ class Config:
     site_test_open: bool = field(default_factory=lambda: _bool("SITE_TEST_OPEN", False))
     # Приём оплаты на сайте включается отдельно — после того как ЮKassa одобрит сайт как канал продаж
     site_checkout: bool = field(default_factory=lambda: _bool("SITE_CHECKOUT", False))
+    # Бесплатные первые главы ({id}.pdf) — бот присылает их по ссылке t.me/бот?start=f_{id}.
+    # На сервере с сайтом это папка free собранного сайта.
+    free_dir: Path = field(default_factory=lambda: BASE_DIR / _env("FREE_DIR", "data/free"))
 
     # ---- связь с Telegram ----
     # Примеры: socks5://user:pass@1.2.3.4:1080  или  http://127.0.0.1:10809
