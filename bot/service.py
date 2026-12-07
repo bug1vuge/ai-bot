@@ -212,10 +212,13 @@ class Shop:
         log.error("ЮKassa отказала в создании платежа: %s", error)
         await self._notify_admins(texts.ADMIN_CREATE_FAILED.format(error=html.escape(str(error)[:300])))
 
-    async def check_account(self) -> str | None:
-        """Проверка ключей при запуске: запрос «информация о магазине». Возвращает текст проблемы или None."""
+    async def check_account(self, pay=None, shop_id: str | None = None) -> str | None:
+        """Проверка ключей при запуске: запрос «информация о магазине». Возвращает текст проблемы или None.
+        По умолчанию — магазин бота; для магазина сайта передаются его клиент и shopId."""
+        pay = pay or self.pay
+        shop_id = shop_id or self.cfg.shop_id
         try:
-            me = await self.pay.me()
+            me = await pay.me()
         except YooKassaError as e:
             if e.status in (401, 403):
                 return "ЮKassa не принимает shopId и секретный ключ из .env — проверьте их (Интеграция → Ключи API)"
@@ -225,8 +228,8 @@ class Shop:
             return f"ЮKassa ответила ошибкой при проверке магазина: {e}"
         problems = []
         account = str(me.get("account_id") or "")
-        if account and account != self.cfg.shop_id:
-            problems.append(f"ключ принадлежит магазину {account}, а в .env указан {self.cfg.shop_id}")
+        if account and account != shop_id:
+            problems.append(f"ключ принадлежит магазину {account}, а в .env указан {shop_id}")
         if me.get("status") not in (None, "enabled"):
             problems.append(f"магазин в статусе «{me.get('status')}» — платежи могут не проходить")
         if me.get("test") is True and not self.cfg.test_mode:
@@ -424,8 +427,8 @@ class Shop:
             if self.cfg.payments_enabled:
                 await self._poll_payments()
                 await self._retry_refunds()
-                if self.site is not None:
-                    await self.site.poll_once()
+            if self.site is not None and self.cfg.site_payments_enabled:
+                await self.site.poll_once()
             await self.db.expire_unsent(IDEMPOTENCE_SAFE_HOURS)
             await self.db.expire_stale(LATE_PAYMENT_HOURS)
             for pid in await self.db.undelivered_paid(MAX_DELIVERY_ATTEMPTS):

@@ -345,3 +345,5 @@ BOT_DESCRIPTION_SITE = (
     "и задать вопрос поддержке. Купить гайды: {site}"
 )
 BOT_SHORT_DESCRIPTION_SITE = "Ваши гайды «ИИ без тёмного леса», обновления и поддержка."
+ADMIN_SITE_SHOP = ("🛒 Оплата на сайте: магазин ЮKassa <code>{shop_id}</code>, {state}.\n"
+                   "В этом магазине тоже укажите HTTP-уведомления: <code>{notify_url}</code>")

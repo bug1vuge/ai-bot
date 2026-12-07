@@ -75,7 +75,7 @@ def make_app(shop: Shop) -> web.Application:
             await shop._notify_admins(text)
 
     async def notify(request: web.Request) -> web.Response:
-        if not shop.cfg.payments_enabled:
+        if not (shop.cfg.payments_enabled or shop.cfg.site_payments_enabled):
             return web.Response(status=503, text="payments disabled")
         ip = client_ip(request)
         if shop.cfg.check_ip and not is_yookassa_ip(ip):

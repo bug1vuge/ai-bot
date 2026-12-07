@@ -56,6 +56,10 @@ class Config:
     # Идентификатор магазина (shopId) и секретный ключ: личный кабинет ЮKassa → Интеграция → Ключи API
     shop_id: str = field(default_factory=lambda: _env("YOOKASSA_SHOP_ID"))
     secret_key: str = field(default_factory=lambda: _env("YOOKASSA_SECRET_KEY"))
+    # Отдельный магазин ЮKassa для оплаты на сайте (ЮKassa одобряет сайт как отдельный магазин).
+    # Пусто — сайт принимает оплату через магазин бота (YOOKASSA_SHOP_ID).
+    site_shop_id_env: str = field(default_factory=lambda: _env("SITE_YOOKASSA_SHOP_ID"))
+    site_secret_key_env: str = field(default_factory=lambda: _env("SITE_YOOKASSA_SECRET_KEY"))
     api_url: str = field(default_factory=lambda: _env("YOOKASSA_API_URL", "https://api.yookassa.ru/v3").rstrip("/"))
     # Принимать уведомления только с адресов ЮKassa. Даже без этой проверки поддельное уведомление
     # ничего не даёт: бот всегда перепроверяет платёж через API.
@@ -131,6 +135,22 @@ class Config:
         return bool(self.shop_id and self.secret_key and self.public_url)
 
     @property
+    def site_separate_shop(self) -> bool:
+        return bool(self.site_shop_id_env or self.site_secret_key_env)
+
+    @property
+    def site_shop_id(self) -> str:
+        return self.site_shop_id_env if self.site_separate_shop else self.shop_id
+
+    @property
+    def site_secret_key(self) -> str:
+        return self.site_secret_key_env if self.site_separate_shop else self.secret_key
+
+    @property
+    def site_payments_enabled(self) -> bool:
+        return bool(self.site_shop_id and self.site_secret_key and self.public_url)
+
+    @property
     def showcase_reason(self) -> str:
         """Почему оплата выключена (пусто — включена)."""
         if self.payments_enabled:
@@ -157,6 +177,17 @@ class Config:
         if self.secret_key.startswith("test_") and not self.test_mode:
             raise ConfigError("Ключ тестового магазина (test_…) — включите PAYMENTS_TEST_MODE=true, иначе гайд "
                               "получал бы любой, кто «оплатил» тестовой картой")
+        if self.site_separate_shop:
+            if not (self.site_shop_id_env and self.site_secret_key_env):
+                raise ConfigError("Для магазина сайта нужны оба значения: SITE_YOOKASSA_SHOP_ID и SITE_YOOKASSA_SECRET_KEY")
+            if not self.site_shop_id_env.isdigit():
+                raise ConfigError(f"SITE_YOOKASSA_SHOP_ID — числовой идентификатор магазина, сейчас: «{self.site_shop_id_env}»")
+            if not re.fullmatch(r"(live|test)_[A-Za-z0-9_-]{10,}", self.site_secret_key_env):
+                raise ConfigError("SITE_YOOKASSA_SECRET_KEY — секретный ключ вида live_… (или test_… для тестового магазина)")
+            if self.site_secret_key_env.startswith("test_") and not self.test_mode:
+                raise ConfigError("Ключ тестового магазина сайта (test_…) — включите PAYMENTS_TEST_MODE=true")
+            if not self.public_url:
+                raise ConfigError("Для приёма оплаты на сайте нужен PUBLIC_URL — адрес с https://")
         if not self.api_url.startswith("https://") and not self.api_url.startswith("http://127.0.0.1"):
             raise ConfigError("YOOKASSA_API_URL должен начинаться с https://")
         if self.shop_id and self.secret_key and not self.public_url:

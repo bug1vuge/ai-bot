@@ -108,7 +108,10 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
             catalog = load_catalog(cfg)
         except CatalogError as e:
             raise ConfigError(f"Каталог товаров сайта: {e}") from None
-        shop.site = SiteShop(shop, catalog)
+        site_pay = pay
+        if cfg.site_separate_shop:   # сайт принимает оплату в своём магазине ЮKassa
+            site_pay = YooKassa(cfg.site_shop_id, cfg.site_secret_key, cfg.api_url)
+        shop.site = SiteShop(shop, catalog, site_pay)
         await shop.site.init()
         if not catalog.products:
             log.warning("Продажи на сайте: нет каталога %s — оплата на сайте недоступна", cfg.products_file)
@@ -166,6 +169,16 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         else:
             log.warning("Режим витрины (%s): бот всё показывает, но оплату пока не принимает.", cfg.showcase_reason)
             await shop._notify_admins(texts.ADMIN_STARTED_SHOWCASE.format(reason=cfg.showcase_reason))
+        if shop.site is not None and cfg.site_separate_shop and cfg.site_payments_enabled:
+            log.info("ЮKassa сайта: магазин %s, оплата на сайте %s", cfg.site_shop_id,
+                     "включена" if cfg.site_checkout else "выключена (SITE_CHECKOUT=false)")
+            await shop._notify_admins(texts.ADMIN_SITE_SHOP.format(
+                shop_id=cfg.site_shop_id, state="включена" if cfg.site_checkout else "выключена (SITE_CHECKOUT=false)",
+                notify_url=cfg.notify_url))
+            problem = await shop.check_account(shop.site.pay, cfg.site_shop_id)
+            if problem:
+                log.error("Магазин ЮKassa сайта: %s", problem)
+                await shop._notify_admins(texts.ADMIN_ACCOUNT_PROBLEM.format(problem=html.escape("сайт: " + problem)))
 
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
@@ -179,6 +192,8 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         if runner:
             await runner.cleanup()
         await pay.close()
+        if shop.site is not None and shop.site.pay is not pay:
+            await shop.site.pay.close()
         await db.close()
         await bot.session.close()
 

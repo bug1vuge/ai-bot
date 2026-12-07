@@ -110,11 +110,12 @@ class RateLimiter:
 
 
 class SiteShop:
-    def __init__(self, shop, catalog: Catalog):
-        self.shop = shop            # Shop бота: конфиг, база, ЮKassa, бот, уведомления
+    def __init__(self, shop, catalog: Catalog, pay=None):
+        self.shop = shop            # Shop бота: конфиг, база, бот, уведомления
         self.cfg = shop.cfg
         self.db = shop.db
-        self.pay = shop.pay
+        self.pay = pay or shop.pay  # ЮKassa: отдельный магазин сайта или магазин бота
+        self.shop_id = self.cfg.site_shop_id
         self.catalog = catalog
         self._locks: dict[str, asyncio.Lock] = {}
         self._last_sync: dict[str, float] = {}
@@ -255,7 +256,7 @@ class SiteShop:
     def _verify(self, row, remote: Payment) -> str | None:
         if remote.id != row["provider_id"]:
             return f"ID платежа {remote.id} не совпадает с заказом"
-        if remote.account_id and remote.account_id != self.cfg.shop_id:
+        if remote.account_id and remote.account_id != self.shop_id:
             return f"платёж другого магазина ({remote.account_id})"
         if remote.currency != "RUB" or _amount(remote.amount) is None or _amount(remote.amount) != _amount(row["amount"]):
             return f"сумма {remote.amount} {remote.currency} вместо {row['amount']} RUB"
@@ -507,10 +508,10 @@ def add_routes(app: web.Application, site: SiteShop, client_ip) -> None:
 
     async def products(request: web.Request) -> web.Response:
         return ok(request, {"products": site.catalog.public(),
-                            "payments": site.cfg.payments_enabled and site.cfg.site_checkout})
+                            "payments": site.cfg.site_payments_enabled and site.cfg.site_checkout})
 
     async def checkout(request: web.Request) -> web.Response:
-        if not site.cfg.payments_enabled or not site.cfg.site_checkout \
+        if not site.cfg.site_payments_enabled or not site.cfg.site_checkout \
                 or (site.cfg.test_mode and not site.cfg.site_test_open):
             return error(request, 503, "payments_disabled", "Оплата на сайте скоро заработает. Попробуйте позже.")
         if not checkout_limit.allow(client_ip(request)):
@@ -544,7 +545,7 @@ def add_routes(app: web.Application, site: SiteShop, client_ip) -> None:
         row = await site.by_token(request.match_info["token"])
         if row is None:
             return error(request, 404, "not_found", "Заказ не найден")
-        if row["status"] in (PENDING, CANCELED) and site.cfg.payments_enabled:
+        if row["status"] in (PENDING, CANCELED) and site.cfg.site_payments_enabled:
             try:
                 await site.sync(row)
             except YooKassaError as e:

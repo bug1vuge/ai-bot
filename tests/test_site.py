@@ -388,3 +388,45 @@ async def test_missing_file_alert_is_not_repeated(env):
     for _ in range(3):
         assert (await checkout(client)).status == 400
     assert sum("нет файла" in t for t in admin(shop)) == 1
+
+
+async def test_site_uses_its_own_yookassa_shop(tmp_path, sample_pdf, yk):
+    """ЮKassa одобрила сайт отдельным магазином: сайт платит через него, бот — через свой."""
+    cfg = make_cfg(tmp_path, sample_pdf, yk.url)
+    cfg.site_url, cfg.site_origins, cfg.site_checkout = SITE, [SITE], True
+    cfg.products_file, cfg.products_dir = write_catalog(tmp_path, sample_pdf)
+    cfg.site_shop_id_env, cfg.site_secret_key_env = "555", "live_site_secret_key_123"
+    cfg.bot_token = "123456:" + "A" * 35
+    cfg.validate()
+    assert cfg.site_shop_id == "555" and cfg.shop_id != "555"
+    yk.shop_id, yk.secret = "555", "live_site_secret_key_123"     # ЮKassa принимает только ключи сайта
+    db = Database(cfg.db_path)
+    await db.connect()
+    bot_pay = YooKassa(cfg.shop_id, cfg.secret_key, cfg.api_url, timeout=1, backoff=0.01)
+    site_pay = YooKassa(cfg.site_shop_id, cfg.site_secret_key, cfg.api_url, timeout=1, backoff=0.01)
+    shop = Shop(cfg, db, bot_pay, FakeBot())
+    shop.bot_username = "guide_bot"
+    shop.site = SiteShop(shop, Catalog.load(cfg.products_file, cfg.products_dir), site_pay)
+    await shop.site.init()
+    client = TestClient(TestServer(make_app(shop)))
+    await client.start_server()
+    try:
+        data = await (await checkout(client)).json()
+        await pay_and_notify(client, yk, data["order"])
+        info = await (await client.get(f"/api/orders/{data['token']}")).json()
+        assert info["status"] == "succeeded"
+        assert await shop.check_account(site_pay, "555") is None
+    finally:
+        await client.close()
+        await bot_pay.close()
+        await site_pay.close()
+        await db.close()
+
+
+def test_site_shop_needs_both_values(tmp_path, sample_pdf):
+    from bot.config import ConfigError
+    cfg = make_cfg(tmp_path, sample_pdf, "https://api.yookassa.ru/v3")
+    cfg.site_shop_id_env = "555"
+    cfg.bot_token = "123456:" + "A" * 35
+    with pytest.raises(ConfigError, match="SITE_YOOKASSA_SECRET_KEY"):
+        cfg.validate()
