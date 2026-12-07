@@ -347,3 +347,5 @@ BOT_DESCRIPTION_SITE = (
 BOT_SHORT_DESCRIPTION_SITE = "Ваши гайды «ИИ без тёмного леса», обновления и поддержка."
 ADMIN_SITE_SHOP = ("🛒 Оплата на сайте: магазин ЮKassa <code>{shop_id}</code>, {state}.\n"
                    "В этом магазине тоже укажите HTTP-уведомления: <code>{notify_url}</code>")
+ADMIN_SITE_SHOP_BAD = ("⚠️ Оплата на сайте выключена: {problem}.\n"
+                       "Бот и выдача купленных гайдов работают. Исправьте значение в .env и перезапустите бота.")

@@ -424,9 +424,11 @@ async def test_site_uses_its_own_yookassa_shop(tmp_path, sample_pdf, yk):
 
 
 def test_site_shop_needs_both_values(tmp_path, sample_pdf):
-    from bot.config import ConfigError
     cfg = make_cfg(tmp_path, sample_pdf, "https://api.yookassa.ru/v3")
     cfg.site_shop_id_env = "555"
     cfg.bot_token = "123456:" + "A" * 35
-    with pytest.raises(ConfigError, match="SITE_YOOKASSA_SECRET_KEY"):
-        cfg.validate()
+    cfg.validate()                       # бот не падает из-за магазина сайта
+    assert "SITE_YOOKASSA_SECRET_KEY" in cfg.site_shop_error and not cfg.site_payments_enabled
+    cfg.site_secret_key_env = "python3 /opt/guide-bot/deploy/set_env.py"   # вставилась чужая строка
+    cfg.validate()
+    assert "не похож" in cfg.site_shop_error

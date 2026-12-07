@@ -169,6 +169,9 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         else:
             log.warning("Режим витрины (%s): бот всё показывает, но оплату пока не принимает.", cfg.showcase_reason)
             await shop._notify_admins(texts.ADMIN_STARTED_SHOWCASE.format(reason=cfg.showcase_reason))
+        if cfg.site_shop_error:
+            log.error("Оплата на сайте выключена: %s", cfg.site_shop_error)
+            await shop._notify_admins(texts.ADMIN_SITE_SHOP_BAD.format(problem=html.escape(cfg.site_shop_error)))
         if shop.site is not None and cfg.site_separate_shop and cfg.site_payments_enabled:
             log.info("ЮKassa сайта: магазин %s, оплата на сайте %s", cfg.site_shop_id,
                      "включена" if cfg.site_checkout else "выключена (SITE_CHECKOUT=false)")
