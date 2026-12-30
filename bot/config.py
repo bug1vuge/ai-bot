@@ -109,6 +109,17 @@ class Config:
     # На сервере с сайтом это папка free собранного сайта.
     free_dir: Path = field(default_factory=lambda: BASE_DIR / _env("FREE_DIR", "data/free"))
 
+    # ---- автоответчик Instagram (bot/instagram.py) ----
+    # Приложение в кабинете разработчика Meta → Instagram → «API setup with Instagram login».
+    # Токен — долгоживущий токен аккаунта; бот сам продлевает его раз в неделю.
+    ig_access_token: str = field(default_factory=lambda: _env("IG_ACCESS_TOKEN"))
+    ig_app_secret: str = field(default_factory=lambda: _env("IG_APP_SECRET"))
+    # Любая длинная случайная строка: её же вписываете в кабинете Meta при подключении вебхука
+    ig_verify_token: str = field(default_factory=lambda: _env("IG_VERIFY_TOKEN"))
+    ig_rules_file: Path = field(default_factory=lambda: BASE_DIR / _env("IG_RULES_FILE", "instagram.json"))
+    ig_api_url: str = field(default_factory=lambda: _env("IG_API_URL", "https://graph.instagram.com/v24.0").rstrip("/"))
+    ig_refresh_url: str = field(default_factory=lambda: _env("IG_REFRESH_URL", "https://graph.instagram.com/refresh_access_token"))
+
     # ---- связь с Telegram ----
     # Примеры: socks5://user:pass@1.2.3.4:1080  или  http://127.0.0.1:10809
     telegram_proxy: str = field(default_factory=lambda: _env("TELEGRAM_PROXY"))
@@ -128,6 +139,10 @@ class Config:
                 self.site_origins = [m.group(1)]
         if not self.seller_info and self.seller_name:
             self.seller_info = f"{self.seller_name}, самозанятый" + (f", ИНН {self.seller_inn}" if self.seller_inn else "")
+
+    @property
+    def instagram_enabled(self) -> bool:
+        return bool(self.ig_access_token and self.ig_app_secret and self.ig_verify_token)
 
     @property
     def payments_enabled(self) -> bool:

@@ -101,6 +101,7 @@ class Shop:
         self._last_create_alert: float | None = None
         self.site = None  # SiteShop — продажи через сайт (bot/site.py), если включены
         self.library = None  # Library — библиотека покупок, рассылки, поддержка (bot/library.py)
+        self.instagram = None  # Instagram — автоответчик на комментарии и директ (bot/instagram.py)
 
     @contextlib.asynccontextmanager
     async def _lock(self, key: str):

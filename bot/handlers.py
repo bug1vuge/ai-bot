@@ -151,7 +151,9 @@ async def start(message: Message, command: CommandObject, shop: Shop, bot: Bot):
     source = payload if payload and payload not in {"paid", "fail"} and not site_token else ("site" if site_token else None)
     free_id = payload[2:] if payload and payload.startswith("f_") else None
     if free_id:
-        source = f"free-{free_id}"[:64]
+        # f_{гайд}__{метка}: метка показывает, откуда пришёл человек (например, ig — Instagram)
+        free_id, _, tag = free_id.partition("__")
+        source = (f"free-{free_id}-{tag}" if tag else f"free-{free_id}")[:64]
     await shop.db.upsert_user(user.id, user.username, user.first_name, source)
     lib = _lib(shop)
     if lib is not None:

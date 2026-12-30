@@ -16,6 +16,7 @@ from aiohttp import web
 from . import texts
 from .offer import render_offer
 from .service import Shop
+from .instagram import add_routes as add_instagram_routes
 from .site import add_routes
 from .yookassa import OBJECT_ID_RE, YooKassaError, is_yookassa_ip
 
@@ -138,4 +139,6 @@ def make_app(shop: Shop) -> web.Application:
     app.router.add_get("/health", health)
     if shop.site is not None:
         add_routes(app, shop.site, client_ip)
+    if shop.instagram is not None:
+        add_instagram_routes(app, shop.instagram)
     return app

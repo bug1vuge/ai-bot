@@ -23,6 +23,7 @@ from .middlewares import ThrottleMiddleware
 from .offer import missing_fields
 from .products import CatalogError
 from .service import Shop
+from .instagram import Instagram, RulesError, load_rules
 from .site import SiteShop, load_catalog
 from .web import make_app
 from .yookassa import YooKassa
@@ -120,6 +121,14 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         shop.library = Library(shop)
         await shop.library.init()
 
+    if cfg.instagram_enabled:
+        try:
+            rules = load_rules(cfg.ig_rules_file)
+        except RulesError as e:
+            raise ConfigError(f"Автоответчик Instagram: {e}") from None
+        shop.instagram = Instagram(shop, rules, cfg.db_path.parent / "instagram_state.json")
+        log.info("Instagram: автоответчик включён, правил %s", len(rules.rules))
+
     dp = Dispatcher()
     throttle = ThrottleMiddleware()
     dp.message.outer_middleware(throttle)
@@ -130,6 +139,7 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
     runner: web.AppRunner | None = None
     poller: asyncio.Task | None = None
     mailer: asyncio.Task | None = None
+    ig_refresh: asyncio.Task | None = None
     try:
         # 1. Приём уведомлений об оплате — первым, независимо от доступности Telegram
         if cfg.web_enabled:
@@ -149,6 +159,8 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         poller = asyncio.create_task(shop.poll_pending(), name="poller")
         if shop.library is not None:
             mailer = asyncio.create_task(shop.library.run_broadcasts(), name="mailer")
+        if shop.instagram is not None:
+            ig_refresh = asyncio.create_task(shop.instagram.run_refresh(), name="ig-refresh")
 
         # 3. Telegram
         shop.bot_username = await connect_telegram(bot)
@@ -186,12 +198,14 @@ async def run(cfg: Config, session: BaseSession | None = None) -> None:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         log.info("Остановка бота…")
-        for task in (poller, mailer):
+        for task in (poller, mailer, ig_refresh):
             if task:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
         await shop.wait_background()
+        if shop.instagram is not None:
+            await shop.instagram.close()
         if runner:
             await runner.cleanup()
         await pay.close()
