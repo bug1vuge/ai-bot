@@ -189,9 +189,20 @@ class Instagram:
             self._http = ClientSession(timeout=ClientTimeout(total=20))
         return self._http
 
+    @property
+    def facebook_token(self) -> bool:
+        """Токен входа через Facebook (EAA…): бессрочный, работает через graph.facebook.com."""
+        return self.token.startswith("EAA")
+
+    @property
+    def api_url(self) -> str:
+        if self.facebook_token and "graph.instagram.com" in self.cfg.ig_api_url:
+            return self.cfg.ig_api_url.replace("graph.instagram.com", "graph.facebook.com")
+        return self.cfg.ig_api_url
+
     async def _post(self, path: str, payload: dict) -> dict:
         http = await self._session()
-        url = f"{self.cfg.ig_api_url}/{path.lstrip('/')}"
+        url = f"{self.api_url}/{path.lstrip('/')}"
         async with http.post(url, json=payload, headers={"Authorization": f"Bearer {self.token}"}) as r:
             text = await r.text()
             if r.status >= 400:
@@ -225,6 +236,9 @@ class Instagram:
 
     async def run_refresh(self) -> None:
         """Фоновое продление токена раз в неделю (первое — через сутки после запуска)."""
+        if self.facebook_token:
+            log.info("Instagram: токен входа через Facebook, продление не нужно.")
+            return
         await asyncio.sleep(24 * 3600 if not self._token_at else max(60.0, self._token_at + REFRESH_EVERY_SEC - time.time()))
         while True:
             try:

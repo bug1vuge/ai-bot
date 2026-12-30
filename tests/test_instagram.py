@@ -218,3 +218,14 @@ async def test_webhook_routes(tmp_path, graph):
             await asyncio.sleep(0.02)
         assert graph.calls and graph.calls[0][1]["recipient"] == {"comment_id": "c7"}
     await ig.close()
+
+
+def test_facebook_token_switches_api_url(tmp_path):
+    cfg = SimpleNamespace(ig_access_token="IGAAexample", ig_app_secret=SECRET, ig_verify_token=VERIFY,
+                          ig_api_url="https://graph.instagram.com/v24.0", ig_refresh_url="x")
+    path = tmp_path / "instagram.json"
+    path.write_text(json.dumps(RULES, ensure_ascii=False), encoding="utf-8")
+    ig = Instagram(SimpleNamespace(cfg=cfg, bot_username="b"), load_rules(path), tmp_path / "s.json")
+    assert not ig.facebook_token and ig.api_url == "https://graph.instagram.com/v24.0"
+    ig.token = "EAAexample"
+    assert ig.facebook_token and ig.api_url == "https://graph.facebook.com/v24.0"
