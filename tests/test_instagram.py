@@ -229,3 +229,20 @@ def test_facebook_token_switches_api_url(tmp_path):
     assert not ig.facebook_token and ig.api_url == "https://graph.instagram.com/v24.0"
     ig.token = "EAAexample"
     assert ig.facebook_token and ig.api_url == "https://graph.facebook.com/v24.0"
+
+
+async def test_free_chapter_file_attached(tmp_path, graph):
+    rules = dict(RULES, rules=[{"keywords": ["фото"], "guide": "sellers", "message": "Глава: {file}\nБот: {link}"}])
+    ig = make_ig(tmp_path, graph, rules=rules)
+    ig.cfg.ig_free_url = "https://aibezlesa.ru/free"
+    await ig.handle_payload(dm("m1", "фото"))
+    text_call, file_call = graph.calls[-2], graph.calls[-1]
+    assert "Глава: https://aibezlesa.ru/free/sellers.pdf" in text_call[1]["message"]["text"]
+    assert file_call[1]["message"]["attachment"] == {
+        "type": "file", "payload": {"url": "https://aibezlesa.ru/free/sellers.pdf", "is_reusable": True}}
+    # главы нет в библиотеке: строка с {file} пропадает, файл не отправляется
+    ig.shop.library = SimpleNamespace(free_path=lambda guide: None)
+    n = len(graph.calls)
+    await ig.handle_payload(dm("m2", "фото", sender="999"))
+    assert len(graph.calls) == n + 1
+    assert graph.calls[-1][1]["message"]["text"] == "Бот: https://t.me/ai_bez_lesa_bot?start=f_sellers__ig"

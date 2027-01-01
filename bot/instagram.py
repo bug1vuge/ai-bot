@@ -180,8 +180,24 @@ class Instagram:
         payload = f"f_{guide}__{tag}" if guide else tag
         return f"https://t.me/{bot}?start={payload}"
 
+    def file_url(self, guide: str) -> str:
+        """Ссылка на PDF бесплатной главы или пустая строка, если главы нет."""
+        base = getattr(self.cfg, "ig_free_url", "")
+        if not guide or not base:
+            return ""
+        library = getattr(self.shop, "library", None)
+        if library is not None and library.free_path(guide) is None:
+            return ""
+        return f"{base}/{guide}.pdf"
+
     def render(self, message: str, guide: str) -> str:
-        return message.replace("{link}", self.link(guide))
+        text = message.replace("{link}", self.link(guide))
+        if "{file}" in text:
+            url = self.file_url(guide)
+            # главы нет — убираем строку со ссылкой на файл целиком
+            lines = text.split("\n") if not url else [text.replace("{file}", url)]
+            text = "\n".join(line for line in lines if "{file}" not in line)
+        return text
 
     # ---------- API Instagram ----------
     async def _session(self) -> ClientSession:
@@ -214,6 +230,20 @@ class Instagram:
 
     async def private_reply(self, ig_id: str, comment_id: str, text: str) -> None:
         await self._post(f"{ig_id}/messages", {"recipient": {"comment_id": comment_id}, "message": {"text": text}})
+
+    async def send_file(self, ig_id: str, recipient: dict, url: str) -> None:
+        attachment = {"type": "file", "payload": {"url": url, "is_reusable": True}}
+        await self._post(f"{ig_id}/messages", {"recipient": recipient, "message": {"attachment": attachment}})
+
+    async def _try_file(self, ig_id: str, recipient: dict, guide: str) -> None:
+        """Прикладывает PDF главы. Текст со ссылкой уже ушёл, поэтому ошибка здесь не критична."""
+        url = self.file_url(guide)
+        if not url:
+            return
+        try:
+            await self.send_file(ig_id, recipient, url)
+        except InstagramError as e:
+            log.info("Instagram: файл главы не отправлен (%s)", e)
 
     async def public_reply(self, comment_id: str, text: str) -> None:
         await self._post(f"{comment_id}/replies", {"message": text})
@@ -294,6 +324,8 @@ class Instagram:
         if rule is None or not self._first_time(f"c:{comment_id}"):
             return
         await self.private_reply(ig_id, comment_id, self.render(rule.message, rule.guide))
+        # Instagram разрешает одно личное сообщение на комментарий до ответа человека; пробуем, но без гарантий
+        await self._try_file(ig_id, {"comment_id": comment_id}, rule.guide)
         if self.rules.public_replies:
             with contextlib.suppress(InstagramError):   # публичный ответ — приятный бонус, не критично
                 await self.public_reply(comment_id, random.choice(self.rules.public_replies))
@@ -312,6 +344,7 @@ class Instagram:
         who = _hash(sender)
         if rule is not None:
             await self.send_dm(ig_id, sender, self.render(rule.message, rule.guide))
+            await self._try_file(ig_id, {"id": sender}, rule.guide)
             self._default_sent[who] = time.time()
             log.info("Instagram: ответ в директ по слову, гайд %s", rule.guide or "—")
             return

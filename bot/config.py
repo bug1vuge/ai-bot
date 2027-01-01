@@ -119,6 +119,8 @@ class Config:
     ig_rules_file: Path = field(default_factory=lambda: BASE_DIR / _env("IG_RULES_FILE", "instagram.json"))
     ig_api_url: str = field(default_factory=lambda: _env("IG_API_URL", "https://graph.instagram.com/v24.0").rstrip("/"))
     ig_refresh_url: str = field(default_factory=lambda: _env("IG_REFRESH_URL", "https://graph.instagram.com/refresh_access_token"))
+    # Откуда Instagram скачивает PDF бесплатных глав ({id}.pdf). По умолчанию — папка free сайта.
+    ig_free_url: str = field(default_factory=lambda: _env("IG_FREE_URL").rstrip("/"))
 
     # ---- связь с Telegram ----
     # Примеры: socks5://user:pass@1.2.3.4:1080  или  http://127.0.0.1:10809
@@ -133,6 +135,8 @@ class Config:
         # своя страница оферты на сервере бота, если ссылка не задана вручную
         if not self.offer_url and self.public_url:
             self.offer_url = f"{self.public_url}/offer"
+        if not self.ig_free_url and self.public_url:
+            self.ig_free_url = f"{self.public_url}/free"
         if self.site_url and not self.site_origins:
             m = re.match(r"^(https?://[^/]+)", self.site_url)
             if m:
